@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Train Manager — W O W ✨</title>
+<style>
+  :root{
+    --panel-bg: rgba(8,12,20,0.6);
+    --accent: #38bdf8;
+    --accent-2: #60a5fa;
+    --muted: #98a8b9;
+    --glass: rgba(255,255,255,0.04);
+  }
+  html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;background:linear-gradient(180deg,#071029,#0b1530 40%,#072033);}
+  #app{display:flex;height:100vh;gap:14px;padding:16px;box-sizing:border-box;}
+  /* left control panel */
+  .panel{
+    width:360px;min-width:260px;height:100%;border-radius:14px;padding:12px;box-sizing:border-box;
+    background:var(--panel-bg);backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(2,6,23,0.6);
+    color:#e6f0f6;display:flex;flex-direction:column;overflow:hidden;
+  }
+  .panel h2{margin:4px 6px 10px 6px;font-size:18px;letter-spacing:0.2px}
+  .controls-row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+  .btn{
+    background:linear-gradient(180deg,var(--accent),var(--accent-2));
+    color:#042433;border:none;padding:8px 12px;border-radius:10px;cursor:pointer;font-weight:600;
+    box-shadow:0 6px 14px rgba(56,189,248,0.12);transition:transform .12s ease,opacity .12s;
+  }
+  .btn.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);box-shadow:none}
+  .btn:active{transform:translateY(1px)}
+  .stat{font-size:13px;color:var(--muted);margin-left:6px}
+  .small{font-size:12px;color:var(--muted)}
+  .release-grid{flex:1;overflow:auto;padding:8px;border-radius:8px;background:linear-gradient(180deg, rgba(255,255,255,0.014), transparent);}
+  .release-item{display:flex;align-items:center;gap:8px;padding:6px;border-radius:8px;margin-bottom:6px;background:transparent;border:1px solid rgba(255,255,255,0.02)}
+  .release-name{flex:0 0 64px;font-size:13px;color:#e9f6ff}
+  .release-actions{display:flex;gap:6px;margin-left:auto}
+  .toggle-hold{background:#2b3036;color:#cbd5e1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,0.25);cursor:pointer}
+  .signal-dot{width:12px;height:12px;border-radius:50%;box-shadow:0 0 8px rgba(0,0,0,0.4)}
+  .mini-row{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .footer{font-size:12px;color:var(--muted);margin-top:8px;text-align:center}
+  /* right canvas area */
+  .canvas-wrap{flex:1;position:relative;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,0.6);background:linear-gradient(180deg,#061021,#0a2033);}
+  canvas{display:block;width:100%;height:100%}
+  /* overlay */
+  .overlay{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;
+    background:linear-gradient(180deg, rgba(2,6,23,0.6), rgba(2,6,23,0.7));z-index:30;backdrop-filter: blur(2px);
+    color:#fff;font-size:42px;font-weight:700;gap:18px;visibility:hidden;opacity:0;transition:opacity .18s,visibility .18s;
+  }
+  .overlay.show{visibility:visible;opacity:1}
+  .scoreboard{font-size:16px;font-weight:600;color:#e6f0f6}
+  .overlay .restart{background:#ef4444;border:none;padding:10px 16px;border-radius:10px;color:white;cursor:pointer;font-size:16px}
+  /* tooltip */
+  .tooltip{
+    position:absolute;background:rgba(8,12,20,0.9);padding:8px;border-radius:8px;color:#e6f0f6;font-size:13px;pointer-events:none;transform:translate(-50%,-120%);
+    box-shadow:0 8px 20px rgba(2,6,23,0.7);display:none;z-index:40;
+  }
+  /* mini-map */
+  .mini-map{
+    width:110px;height:70px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:linear-gradient(180deg,#08304a,#052034);overflow:hidden;
+    display:flex;align-items:center;justify-content:center
+  }
+  .top-right-controls{position:absolute;right:14px;top:14px;display:flex;flex-direction:column;gap:8px;z-index:25}
+  .metric-pill{background:var(--glass);padding:8px 10px;border-radius:10px;color:#dff3ff;font-weight:600;border:1px solid rgba(255,255,255,0.03)}
+  /* responsive */
+  @media (max-width:900px){ .panel{width:320px} }
+  @media (max-width:720px){ #app{flex-direction:column} .panel{width:100%;height:260px} .canvas-wrap{height:calc(100vh - 300px)} }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="panel" id="leftPanel" role="region" aria-label="Controls">
+    <h2>🚦 Train Manager — W O W</h2>
+    <div class="controls-row">
+      <button class="btn" id="globalSpawn">Spawn Random Train</button>
+      <button class="btn secondary" id="stopAll">Stop All</button>
+      <div class="stat" id="liveStat">Trains: 0 • Score: 0</div>
+    </div>
+
+    <div class="mini-row" style="justify-content:space-between;align-items:center">
+      <div style="display:flex;gap:8px;align-items:center">
+        <div class="mini-map" id="miniMap">Map</div>
+        <div style="display:flex;flex-direction:column">
+          <div class="small">Time: <span id="timeSurvived">0s</span></div>
+          <div class="small">Delivered: <span id="delivered">0</span></div>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end">
+        <div class="small">Signals Active</div>
+        <div id="signalLegend" style="display:flex;gap:8px;align-items:center">
+          <div style="display:flex;align-items:center;gap:6px"><div style="width:12px;height:12px;background:#2ecc71;border-radius:50%"></div><div class="small">Green</div></div>
+          <div style="display:flex;align-items:center;gap:6px"><div style="width:12px;height:12px;background:#ef4444;border-radius:50%"></div><div class="small">Red</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:8px;font-size:13px;color:var(--muted);">Release Points (100). Use Release / Hold. Signals appear green when open.</div>
+    <div class="release-grid" id="releaseGrid" aria-live="polite"></div>
+
+    <div class="footer">Tip: Toggle signals to route. Prevent collisions — game ends on crash.</div>
+  </div>
+
+  <div class="canvas-wrap">
+    <div class="top-right-controls">
+      <div class="metric-pill" id="speedScale">Speed ×1.0</div>
+      <div class="metric-pill" id="statusMsg">Status: Running</div>
+    </div>
+
+    <canvas id="mainCanvas"></canvas>
+
+    <div class="overlay" id="overlay">
+      💥 Train Crash! Game Over
+      <div class="scoreboard" id="overlayScore">Score: 0 • Delivered: 0 • Time: 0s</div>
+      <button class="restart" id="restartBtn">Restart Game</button>
+    </div>
+
+    <div class="tooltip" id="tooltip"></div>
+  </div>
+</div>
+
+<script>
+/*
+  Train Manager — single-file, scalable. Key ideas:
+  - 100 release points spawn trains onto spurs that join a central mainline.
+  - Signals control whether trains can enter the mainline.
+  - Trains stop at red signals and proceed on green.
+  - Collision when two trains are within crashThreshold -> Game Over.
+  - Score increments for each delivered train. Time survived tracked.
+*/
+
+/* ---------- Configuration ---------- */
+const RELEASE_COUNT = 100;       // number of release points
+const SPAWN_COOLDOWN = 700;     // ms between auto spawn from same point
+const CRASH_THRESHOLD = 18;     // px distance to count as crash
+const CANVAS_BG = "#071029";
+const MAINLINE_Y = window.innerHeight * 0.48; // will be recalculated on resize
+const TRAIN_LENGTH = 26;
+const TRAIN_WIDTH = 14;
+const BASE_SPEED = 60; // px/sec base (multiplied)
+const SPEED_SCALE_STEP = 0.1;
+
+/* ---------- State ---------- */
+const state = {
+  trains: [],               // active trains
+  pool: [],                 // object pool (reused)
+  releasePoints: [],        // metadata about release points
+  signals: {},              // signal state at each junction (true=green)
+  lastSpawn: {},            // cooldowns per releaseId
+  score: 0,
+  delivered: 0,
+  running: true,
+  crashed: false,
+  speedScale: 1.0,
+  startTime: performance.now(),
+  timePausedAt: null
+};
+
+/* ---------- DOM ---------- */
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const releaseGrid = document.getElementById('releaseGrid');
+const liveStat = document.getElementById('liveStat');
+const timeSurvived = document.getElementById('timeSurvived');
+const deliveredEl = document.getElementById('delivered');
+const overlay = document.getElementById('overlay');
+const overlayScore = document.getElementById('overlayScore');
+const restartBtn = document.getElementById('restartBtn');
+const globalSpawn = document.getElementById('globalSpawn');
+const stopAllBtn = document.getElementById('stopAll');
+const statusMsg = document.getElementById('statusMsg');
+const speedScaleEl = document.getElementById('speedScale');
+const tooltip = document.getElementById('tooltip');
+const miniMap = document.getElementById('miniMap');
+
+/* ---------- Layout & Tracks ---------- */
+let W = 1600, H = 900;
+function resizeCanvas(){
+  canvas.width = canvas.clientWidth || window.innerWidth - 420;
+  canvas.height = canvas.clientHeight || window.innerHeight;
+  W = canvas.width; H = canvas.height;
+  buildLayout();
+}
+window.addEventListener('resize', resizeCanvas);
+document.addEventListener('visibilitychange', ()=> {
+  if(document.hidden && state.running){ state.timePausedAt = performance.now(); state.running = false; statusMsg.innerText='Status: Paused'; }
+  if(!document.hidden && !state.running && !state.crashed){ 
+    const pausedFor = state.timePausedAt ? (performance.now() - state.timePausedAt) : 0;
+    state.startTime += pausedFor;
+    state.timePausedAt = null;
+    state.running = true; statusMsg.innerText='Status: Running';
+    requestAnimationFrame(loop);
+  }
+});
+
+/* Build mainline and spurs */
+let mainline = { nodes: [] };   // central east-west nodes
+let spurs = [];                 // each release point connects to a join node
+function buildLayout(){
+  // central mainline nodes from left to right
+  const margin = 160;
+  const cx1 = margin, cx2 = W - margin;
+  const segments = 8;
+  mainline.nodes = [];
+  for(let i=0;i<=segments;i++){
+    mainline.nodes.push({x: cx1 + (cx2-cx1)*(i/segments), y: H*0.5});
+  }
+  // build releasePoints: left edge, vertically stacked
+  spurs = [];
+  const leftX = 48;
+  const topPad = 60, botPad = 60;
+  const usable = H - topPad - botPad;
+  for(let i=0;i<RELEASE_COUNT;i++){
+    const y = topPad + (i/RELEASE_COUNT) * usable + (Math.random()*8-4);
+    // pick nearest join node on mainline randomly (distribute)
+    const joinIdx = Math.floor((i/RELEASE_COUNT) * mainline.nodes.length + Math.random()*1.4);
+    const joinNode = mainline.nodes[Math.min(joinIdx, mainline.nodes.length-1)];
+    const direction = (Math.random() < 0.5) ? 'E' : 'W'; // E = left->right, W = right->left
+    spurs.push({
+      id: `R${i+1}`,
+      x: leftX,
+      y,
+      joinX: joinNode.x,
+      joinY: joinNode.y,
+      dir: direction,
+      cooldown: 0,
+      held: false
+    });
+  }
+  // init signals: one per join point
+  state.signals = {};
+  mainline.nodes.forEach((n, idx) => { state.signals[`J${idx}`] = true; }); // green by default
+  // reflect in UI
+  renderReleaseGrid();
+  drawMiniMap();
+}
+resizeCanvas();
+
+/* ---------- Release UI (dynamic 100 items) ---------- */
+function renderReleaseGrid(){
+  releaseGrid.innerHTML = '';
+  spurs.forEach((sp, idx)=>{
+    const item = document.createElement('div');
+    item.className='release-item';
+    const name = document.createElement('div'); name.className='release-name'; name.innerText = sp.id;
+    const dir = document.createElement('div'); dir.style.fontSize='12px'; dir.style.color='var(--muted)'; dir.innerText = sp.dir==='E' ? '→' : '←';
+    const signal = document.createElement('div'); signal.className='signal-dot';
+    const joinIndex = nearestJoinIndex(sp.joinX);
+    signal.style.background = state.signals[`J${joinIndex}`] ? '#2ecc71' : '#ef4444';
+    signal.title = `Join J${joinIndex}`;
+    const actions = document.createElement('div'); actions.className='release-actions';
+    const relBtn = document.createElement('button'); relBtn.className='btn'; relBtn.innerText='Release';
+    const holdBtn = document.createElement('button'); holdBtn.className='toggle-hold'; holdBtn.innerText = sp.held ? 'Held' : 'Hold';
+    relBtn.onclick = ()=>{ attemptSpawn(sp.id); };
+    holdBtn.onclick = ()=>{
+      sp.held = !sp.held; holdBtn.innerText = sp.held ? 'Held' : 'Hold';
+    };
+    // signal toggle UI
+    const sigToggle = document.createElement('button'); sigToggle.className='btn secondary'; sigToggle.style.padding='6px';
+    sigToggle.innerText = 'Toggle Sig';
+    sigToggle.onclick = ()=>{
+      const jidx = nearestJoinIndex(sp.joinX);
+      state.signals[`J${jidx}`] = !state.signals[`J${jidx}`];
+      // update small dots quickly
+      renderReleaseGrid();
+    };
+    actions.appendChild(relBtn);
+    actions.appendChild(holdBtn);
+    actions.appendChild(sigToggle);
+
+    item.appendChild(name);
+    item.appendChild(dir);
+    item.appendChild(signal);
+    item.appendChild(actions);
+    releaseGrid.appendChild(item);
+  });
+}
+
+/* ---------- Utility ---------- */
+function nearestJoinIndex(x){
+  let best = 0; let bestD = 1e9;
+  mainline.nodes.forEach((n, idx)=>{
+    const d = Math.abs(n.x - x);
+    if(d < bestD){ bestD = d; best = idx; }
+  });
+  return best;
+}
+
+/* ---------- Train object & pooling ---------- */
+function getTrainFromPool(){
+  if(state.pool.length) return state.pool.pop();
+  return {
+    id: null, x:0,y:0, vx:0, vy:0, speed:0, dir:'E', color:'#fff',
+    route:[], routeIdx:0, posOnSeg:0, length: TRAIN_LENGTH, width: TRAIN_WIDTH, joined:false, releaseId:null
+  };
+}
+function recycleTrain(t){
+  // put back to pool
+  state.pool.push(t);
+}
+
+/* ---------- Spawning ---------- */
+function attemptSpawn(releaseId){
+  const sp = spurs.find(s=>s.id===releaseId);
+  if(!sp) return;
+  if(sp.held) return;
+  const now = performance.now();
+  if(state.lastSpawn[releaseId] && now - state.lastSpawn[releaseId] < SPAWN_COOLDOWN) return;
+  state.lastSpawn[releaseId] = now;
+  spawnTrainAt(sp);
+}
+function spawnTrainAt(sp){
+  const t = getTrainFromPool();
+  t.id = `T${Math.floor(Math.random()*9000)+1}`;
+  t.x = sp.x; t.y = sp.y;
+  t.releaseId = sp.id;
+  t.dir = sp.dir;
+  t.color = `hsl(${Math.floor(Math.random()*360)} 78% 60%)`;
+  // route: from spur -> join node -> traverse mainline east or west to end
+  const jidx = nearestJoinIndex(sp.joinX);
+  let nodes = [];
+  // start segment: spur -> join
+  nodes.push({x:sp.joinX, y:sp.joinY, type:'join', joinIdx:jidx});
+  // then mainline
+  if(sp.dir==='E'){ // left->right: go to increasing mainline nodes
+    for(let i=jidx+1;i<mainline.nodes.length;i++) nodes.push(mainline.nodes[i]);
+  } else {
+    for(let i=jidx-1;i>=0;i--) nodes.push(mainline.nodes[i]);
+  }
+  t.route = nodes;
+  t.routeIdx = 0; t.posOnSeg = 0; t.joined = false;
+  t.speed = BASE_SPEED * (0.9 + Math.random()*0.5);
+  t.maxSpeed = t.speed;
+  state.trains.push(t);
+}
+
+/* ---------- Global Buttons ---------- */
+globalSpawn.onclick = ()=> {
+  // spawn random release
+  const random = spurs[Math.floor(Math.random()*spurs.length)];
+  attemptSpawn(random.id);
+};
+stopAllBtn.onclick = ()=> {
+  // toggle hold on all releases
+  const anyHeld = spurs.some(s=>s.held);
+  spurs.forEach(s=>s.held = !anyHeld);
+  renderReleaseGrid();
+};
+
+/* ---------- Game Loop ---------- */
+let lastFrameTime = performance.now();
+function loop(now){
+  if(state.crashed) return;
+  if(!state.running){ lastFrameTime = now; requestAnimationFrame(loop); return; }
+  const dt = Math.min(0.04, (now - lastFrameTime) / 1000) * state.speedScale;
+  lastFrameTime = now;
+
+  // update trains
+  stepTrains(dt);
+  checkCollisions();
+  render();
+
+  // update HUD
+  const elapsed = Math.floor((performance.now() - state.startTime) / 1000);
+  timeSurvived.innerText = `${elapsed}s`;
+  liveStat.innerText = `Trains: ${state.trains.length} • Score: ${state.score}`;
+  deliveredEl.innerText = `${state.delivered}`;
+
+  if(!state.crashed) requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ---------- Train movement & signals ---------- */
+function stepTrains(dt){
+  // Move each train towards its current route node
+  for(let i=0;i<state.trains.length;i++){
+    const t = state.trains[i];
+    if(!t) continue;
+    if(t.routeIdx >= t.route.length){
+      // arrived -> deliver & recycle
+      state.score += 10;
+      state.delivered++;
+      recycleTrain(state.trains.splice(i,1)[0]);
+      i--; continue;
+    }
+    // current target
+    const target = t.route[t.routeIdx];
+    const dx = target.x - t.x, dy = target.y - t.y;
+    const dist = Math.hypot(dx,dy);
+    const wantSpeed = t.maxSpeed;
+    // if the next node is a join node and signal at that join is red, stop before entering mainline
+    if(target.type === 'join'){
+      const sigState = state.signals[`J${target.joinIdx}`];
+      // if red and this train hasn't officially 'joined' yet and is close to join, slow/stop
+      const approachDist = 32;
+      if(!sigState && dist < approachDist && !t.joined){
+        // braking to stop
+        t.speed = Math.max(0, t.speed - 800 * dt);
+      } else {
+        // accelerate
+        t.speed = Math.min(wantSpeed, t.speed + 240*dt);
+      }
+    } else {
+      t.speed = Math.min(wantSpeed, t.speed + 240*dt);
+    }
+
+    // move
+    if(dist > 0.1){
+      const nx = (dx/dist) * (t.speed * dt);
+      const ny = (dy/dist) * (t.speed * dt);
+      // if step would overshoot target, snap and advance
+      if(Math.hypot(nx,ny) >= dist - 0.5){
+        t.x = target.x; t.y = target.y;
+        // if target.type == join, mark as joined so we don't block again
+        if(target.type === 'join') t.joined = true;
+        t.routeIdx++;
+      } else {
+        t.x += nx; t.y += ny;
+      }
+    } else {
+      // already at node
+      t.routeIdx++;
+    }
+  }
+}
+
+/* ---------- Collision detection ---------- */
+function checkCollisions(){
+  // spatial hashing grid to be efficient
+  const gridSize = 80;
+  const buckets = {};
+  for(const t of state.trains){
+    const gx = Math.floor(t.x / gridSize), gy = Math.floor(t.y / gridSize);
+    const key = `${gx},${gy}`;
+    if(!buckets[key]) buckets[key]=[];
+    buckets[key].push(t);
+  }
+  for(const key in buckets){
+    const arr = buckets[key];
+    for(let i=0;i<arr.length;i++){
+      for(let j=i+1;j<arr.length;j++){
+        const a = arr[i], b = arr[j];
+        const d = Math.hypot(a.x-b.x,a.y-b.y);
+        if(d < CRASH_THRESHOLD){
+          // crash
+          doCrash(a,b);
+          return;
+        }
+      }
+    }
+  }
+}
+
+/* ---------- Crash handling ---------- */
+function doCrash(a,b){
+  state.crashed=true;
+  state.running=false;
+  statusMsg.innerText = 'Status: Crashed';
+  overlayScore.innerText = `Score: ${state.score} • Delivered: ${state.delivered} • Time: ${Math.floor((performance.now()-state.startTime)/1000)}s`;
+  overlay.classList.add('show');
+  // optional explosive animation — mark trains as crashed
+  a.crashed=true; b.crashed=true;
+}
+
+/* ---------- Rendering ---------- */
+function render(){
+  // clear
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = CANVAS_BG;
+  ctx.fillRect(0,0,W,H);
+
+  // draw background gradient rails area
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'rgba(255,255,255,0.02)');
+  g.addColorStop(1,'rgba(0,0,0,0.02)');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+  // draw mainline rails (two lines)
+  ctx.lineWidth = 8;
+  for(let offset=-8;offset<=8;offset+=16){
+    ctx.beginPath();
+    ctx.strokeStyle = '#2b4759';
+    ctx.moveTo(mainline.nodes[0].x, mainline.nodes[0].y + offset);
+    for(let i=1;i<mainline.nodes.length;i++){
+      ctx.lineTo(mainline.nodes[i].x, mainline.nodes[i].y + offset);
+    }
+    ctx.stroke();
+  }
+  // sleepers
+  ctx.lineWidth = 2;
+  for(let i=0;i<mainline.nodes.length-1;i++){
+    const a=mainline.nodes[i], b=mainline.nodes[i+1];
+    const segLen = Math.hypot(b.x-a.x,b.y-a.y);
+    const nx = (b.x-a.x)/segLen, ny = (b.y-a.y)/segLen;
+    for(let d=0; d<segLen; d+=30){
+      const sx = a.x + nx*d, sy = a.y + ny*d;
+      const px = -ny*14, py = nx*14;
+      ctx.strokeStyle = '#2f5569';
+      ctx.beginPath(); ctx.moveTo(sx+px, sy+py); ctx.lineTo(sx-px, sy-py); ctx.stroke();
+    }
+  }
+
+  // draw spurs (release tracks)
+  for(const sp of spurs){
+    ctx.strokeStyle = 'rgba(100,140,170,0.6)';
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(sp.joinX, sp.joinY); ctx.stroke();
+    // release node
+    ctx.fillStyle = '#0ea5a7';
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, 6,0,Math.PI*2); ctx.fill();
+  }
+
+  // draw signals at join nodes
+  mainline.nodes.forEach((n, idx)=>{
+    const sig = state.signals[`J${idx}`];
+    ctx.beginPath(); ctx.fillStyle = sig ? '#2ecc71' : '#ef4444';
+    ctx.arc(n.x, n.y-30, 8, 0, Math.PI*2); ctx.fill();
+    // small post
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.moveTo(n.x,n.y-22); ctx.lineTo(n.x,n.y-10); ctx.stroke();
+  });
+
+  // trains (draw last so they're on top)
+  for(const t of state.trains){
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    // rotation based on small velocity vector for visual direction
+    // compute fallback angle using next route node
+    let ang = 0;
+    if(t.route && t.route[t.routeIdx]) ang = Math.atan2(t.route[t.routeIdx].y - t.y, t.route[t.routeIdx].x - t.x);
+    ctx.rotate(ang);
+    // crashed effect
+    if(t.crashed){
+      // draw wrecked car
+      ctx.fillStyle = '#8b1a1a';
+      ctx.fillRect(-t.length/2, -t.width/2, t.length, t.width);
+      // smoke
+      ctx.fillStyle = 'rgba(60,60,60,0.9)';
+      ctx.beginPath(); ctx.arc(-6, -22, 10,0,Math.PI*2); ctx.fill();
+    } else {
+      // body
+      ctx.fillStyle = t.color;
+      roundRect(ctx, -t.length/2, -t.width/2, t.length, t.width, 5, true, false);
+      // windows
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(-t.length/2+6, -t.width/2+3, 8, t.width-6);
+      ctx.fillRect(0, -t.width/2+3, 8, t.width-6);
+      // headlight
+      ctx.fillStyle = 'rgba(255,250,160,0.95)';
+      ctx.fillRect(t.length/2-4, -2, 6, 4);
+      // small ID
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.font = '10px Inter, sans-serif'; ctx.fillText(t.id, -t.length/2+6, 4);
+    }
+    ctx.restore();
+  }
+
+  // optional tooltip near mouse (handled separately)
+  drawMiniMap(); // refresh mini map canvas
+}
+
+/* ---------- Mini map rendering using small canvas inside element ---------- */
+function drawMiniMap(){
+  // create small offscreen canvas
+  const w = 110, h = 70;
+  const mm = document.createElement('canvas'); mm.width = w; mm.height = h;
+  const mctx = mm.getContext('2d');
+  // background
+  mctx.fillStyle = '#031827'; mctx.fillRect(0,0,w,h);
+  // scale coords
+  const minX = 0, maxX = W;
+  const minY = 0, maxY = H;
+  const sx = (u)=>( (u - minX) / (maxX - minX) * w );
+  const sy = (u)=>( (u - minY) / (maxY - minY) * h );
+  // mainline
+  mctx.strokeStyle = '#2b4759'; mctx.lineWidth = 2; mctx.beginPath();
+  mainline.nodes.forEach((n, idx)=>{
+    const x = sx(n.x), y = sy(n.y);
+    if(idx===0) mctx.moveTo(x,y); else mctx.lineTo(x,y);
+  });
+  mctx.stroke();
+  // spurs as tiny dots
+  for(const sp of spurs){
+    mctx.fillStyle = '#0ea5a7'; mctx.fillRect(sx(sp.x)-1, sy(sp.y)-1, 2,2);
+  }
+  // trains as small pixels
+  for(const t of state.trains){
+    mctx.fillStyle = t.crashed ? '#ff3333' : t.color;
+    mctx.fillRect(sx(t.x)-1, sy(t.y)-1, 2, 2);
+  }
+  // draw into miniMap element
+  miniMap.innerHTML = '';
+  miniMap.appendChild(mm);
+}
+
+/* ---------- Helpers ---------- */
+function roundRect(ctx, x, y, w, h, r, fill, stroke) {
+  if (typeof r === 'undefined') r = 5;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  if (fill) ctx.fill();
+  if (stroke) ctx.stroke();
+}
+
+/* ---------- Input & Tooltips ---------- */
+canvas.addEventListener('mousemove', (ev)=>{
+  const rect = canvas.getBoundingClientRect();
+  const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+  const near = state.trains.find(t => Math.hypot(t.x-mx, t.y-my) < 28);
+  if(near){
+    tooltip.style.left = `${ev.clientX}px`;
+    tooltip.style.top = `${ev.clientY}px`;
+    tooltip.style.display = 'block';
+    tooltip.innerHTML = `<strong>${near.id}</strong><br>Speed: ${Math.round(near.speed)} px/s<br>From: ${near.releaseId}`;
+  } else {
+    tooltip.style.display = 'none';
+  }
+});
+canvas.addEventListener('mouseleave', ()=> tooltip.style.display = 'none');
+
+/* ---------- Keyboard controls ---------- */
+window.addEventListener('keydown', (e)=>{
+  if(e.key === ' '){ // pause / resume
+    state.running = !state.running;
+    statusMsg.innerText = state.running ? 'Status: Running' : 'Status: Paused';
+    if(state.running && !state.crashed) requestAnimationFrame(loop);
+  } else if(e.key === '+' || e.key === '='){
+    state.speedScale = Math.min(3, +(state.speedScale + SPEED_SCALE_STEP).toFixed(1));
+    speedScaleEl.innerText = `Speed ×${state.speedScale.toFixed(1)}`;
+  } else if(e.key === '-' ){
+    state.speedScale = Math.max(0.2, +(state.speedScale - SPEED_SCALE_STEP).toFixed(1));
+    speedScaleEl.innerText = `Speed ×${state.speedScale.toFixed(1)}`;
+  } else if(e.key === 'r'){
+    restartGame();
+  }
+});
+
+/* ---------- Restart ---------- */
+restartBtn.onclick = restartGame;
+function restartGame(){
+  // reset state
+  state.trains.forEach(t=>recycleTrain(t));
+  state.trains = [];
+  state.pool = [];
+  state.score = 0; state.delivered = 0; state.crashed=false; state.running=true;
+  state.startTime = performance.now();
+  overlay.classList.remove('show');
+  statusMsg.innerText='Status: Running';
+  // reset signals green
+  Object.keys(state.signals).forEach(k=> state.signals[k]=true);
+  renderReleaseGrid();
+  requestAnimationFrame(loop);
+}
+
+/* ---------- Random auto-spawn for demo (optional) ---------- */
+let autoSpawnTimer = setInterval(()=>{
+  if(!state.running || state.crashed) return;
+  // random chance to spawn at random release
+  if(Math.random() < 0.25){
+    const r = spurs[Math.floor(Math.random()*spurs.length)];
+    attemptSpawn(r.id);
+  }
+}, 650);
+
+/* ---------- Initialization ---------- */
+(function init(){
+  // create release points UI & layout
+  buildLayout();
+  // pre-populate a few trains for immediate wow
+  for(let i=0;i<6;i++){
+    spawnTrainAt(spurs[Math.floor(Math.random()*spurs.length)]);
+  }
+  // start rendering loop
+  lastFrameTime = performance.now();
+  requestAnimationFrame(loop);
+})();
+
+</script>
+</body>
+</html>
